@@ -163,7 +163,7 @@ func (addon *testOrderAddon) contains(t *testing.T, name string) {
 	if slices.Contains(addon.orders, name) {
 		return
 	}
-	t.Fatalf("expected contains %s, but not", name)
+	t.Fatalf("expected contains %s, but got %v", name, addon.orders)
 }
 
 func (addon *testOrderAddon) before(t *testing.T, a, b string) {
@@ -179,13 +179,13 @@ func (addon *testOrderAddon) before(t *testing.T, a, b string) {
 		}
 	}
 	if aIndex == -1 {
-		t.Fatalf("expected contains %s, but not", a)
+		t.Fatalf("expected contains %s, but got %v", a, addon.orders)
 	}
 	if bIndex == -1 {
-		t.Fatalf("expected contains %s, but not", b)
+		t.Fatalf("expected contains %s, but got %v", b, addon.orders)
 	}
 	if aIndex > bIndex {
-		t.Fatalf("expected %s executed before %s, but not", a, b)
+		t.Fatalf("expected %s executed before %s, but got %v", a, b, addon.orders)
 	}
 }
 
@@ -419,7 +419,9 @@ func TestProxy(t *testing.T) {
 			time.Sleep(time.Millisecond * 10)
 			testOrderAddonInstance.contains(t, "ClientDisconnected")
 			testOrderAddonInstance.contains(t, "ServerDisconnected")
-			testOrderAddonInstance.before(t, "ClientDisconnected", "ServerDisconnected")
+			// HTTPS HTTP/1.1 goes through roundTripRawHTTP1, which sends Connection: close,
+			// so the upstream connection ends with the response, before the client leaves.
+			testOrderAddonInstance.before(t, "ServerDisconnected", "ClientDisconnected")
 		})
 	})
 }

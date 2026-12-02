@@ -14,8 +14,8 @@ type RawHeaderField struct {
 }
 
 type http1HeaderSplicer struct {
-	br       *bufio.Reader
-	pending  []byte
+	br        *bufio.Reader
+	pending   []byte
 	onCapture func([]RawHeaderField)
 }
 

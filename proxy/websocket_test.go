@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gorilla/websocket"
 	"github.com/AnxiangLemon/mercury-proxy/cert"
+	"github.com/gorilla/websocket"
 	log "github.com/sirupsen/logrus"
 )
 

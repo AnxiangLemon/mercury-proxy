@@ -9,9 +9,9 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/gorilla/websocket"
 	"github.com/AnxiangLemon/mercury-proxy/cert"
 	"github.com/AnxiangLemon/mercury-proxy/internal/helper"
+	"github.com/gorilla/websocket"
 	log "github.com/sirupsen/logrus"
 	"golang.org/x/net/http2"
 )
@@ -78,6 +78,11 @@ func newAttacker(proxy *Proxy) (*attacker, error) {
 		Handler: a,
 		ConnContext: func(ctx context.Context, c net.Conn) context.Context {
 			return context.WithValue(ctx, connContextKey, c.(*attackerConn).connCtx)
+		},
+		ConnState: func(c net.Conn, state http.ConnState) {
+			if ac, ok := c.(*attackerConn); ok && ac.connCtx != nil {
+				ac.connCtx.trackClientState(state)
+			}
 		},
 	}
 
@@ -594,6 +599,10 @@ func (a *attacker) attack(res http.ResponseWriter, req *http.Request) {
 	// HTTP/1.1 only: write the request ourselves to preserve original header name casing.
 	// Go's http.Transport always emits CanonicalMIMEHeaderKey. HTTP/2 is unchanged.
 	usedRaw := false
+	if !useSeparateClient && f.ConnContext.dialFn != nil && f.ConnContext.serverClosed() {
+		// The server dropped the keep-alive connection while the client was mid-request.
+		f.ConnContext.ServerConn = nil
+	}
 	if !f.Stream && !useSeparateClient {
 		if f.ConnContext.ServerConn == nil && f.ConnContext.dialFn != nil {
 			if dialErr := f.ConnContext.dialFn(req.Context()); dialErr != nil {
@@ -672,6 +681,16 @@ func (a *attacker) attack(res http.ResponseWriter, req *http.Request) {
 	}
 
 	defer proxyRes.Body.Close()
+
+	// Close the single-use server connection before the client connection, so
+	// ServerDisconnected fires first and the client never reuses a dead upstream.
+	if !useSeparateClient && (usedRaw || proxyRes.Close) {
+		defer func() {
+			if sc := f.ConnContext.ServerConn; sc != nil && sc.Conn != nil {
+				sc.Conn.Close()
+			}
+		}()
+	}
 
 	f.Response = &Response{
 		StatusCode: proxyRes.StatusCode,

@@ -85,6 +85,7 @@ type ConnContext struct {
 	proxy              *Proxy
 	closeAfterResponse bool                        // after http response, http server will close the connection
 	dialFn             func(context.Context) error // when begin request, if there no ServerConn, use this func to dial
+	clientIdle         atomic.Bool                 // client connection is between requests
 
 	rawHeadersMu      sync.Mutex
 	rawRequestHeaders []RawHeaderField // last HTTP/1.1 request headers as on the wire
@@ -100,4 +101,27 @@ func newConnContext(c net.Conn, proxy *Proxy) *ConnContext {
 
 func (connCtx *ConnContext) Id() uuid.UUID {
 	return connCtx.ClientConn.Id
+}
+
+func (connCtx *ConnContext) serverClosed() bool {
+	if connCtx.ServerConn == nil {
+		return false
+	}
+	sc, ok := connCtx.ServerConn.Conn.(*wrapServerConn)
+	return ok && sc.isClosed()
+}
+
+// trackClientState mirrors an upstream close to the client only while the client
+// connection is idle, so a request already in flight is never cut off.
+func (connCtx *ConnContext) trackClientState(state http.ConnState) {
+	switch state {
+	case http.StateActive:
+		connCtx.clientIdle.Store(false)
+	case http.StateIdle:
+		connCtx.clientIdle.Store(true)
+		// Without dialFn the next request could not reach the server, so close now.
+		if connCtx.dialFn == nil && connCtx.serverClosed() {
+			connCtx.ClientConn.Conn.Close()
+		}
+	}
 }

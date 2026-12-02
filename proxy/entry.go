@@ -115,6 +115,12 @@ type wrapServerConn struct {
 	closeErr error
 }
 
+func (c *wrapServerConn) isClosed() bool {
+	c.closeMu.Lock()
+	defer c.closeMu.Unlock()
+	return c.closed
+}
+
 func (c *wrapServerConn) Close() error {
 	c.closeMu.Lock()
 	if c.closed {
@@ -131,13 +137,10 @@ func (c *wrapServerConn) Close() error {
 		addon.ServerDisconnected(c.connCtx)
 	}
 
-	if !c.connCtx.ClientConn.Tls {
-		c.connCtx.ClientConn.Conn.(*wrapClientConn).Conn.(*net.TCPConn).CloseRead()
-	} else {
-		// if keep-alive connection close
-		if !c.connCtx.closeAfterResponse {
-			c.connCtx.ClientConn.Conn.Close()
-		}
+	// An idle keep-alive client follows the server; an active one finishes its
+	// request first (plain HTTP redials, HTTPS closes once idle).
+	if c.connCtx.clientIdle.Load() {
+		c.connCtx.ClientConn.Conn.Close()
 	}
 
 	return c.closeErr
@@ -155,6 +158,11 @@ func newEntry(proxy *Proxy) *entry {
 		Handler: e,
 		ConnContext: func(ctx context.Context, c net.Conn) context.Context {
 			return context.WithValue(ctx, connContextKey, c.(*wrapClientConn).connCtx)
+		},
+		ConnState: func(c net.Conn, state http.ConnState) {
+			if wc, ok := c.(*wrapClientConn); ok && wc.connCtx != nil {
+				wc.connCtx.trackClientState(state)
+			}
 		},
 	}
 	return e
