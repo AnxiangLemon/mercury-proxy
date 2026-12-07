@@ -624,6 +624,10 @@ func (a *attacker) attack(res http.ResponseWriter, req *http.Request) {
 			if host == "" {
 				host = req.Host
 			}
+			host = hostWithoutDefaultPort(host)
+			if override := f.Request.Header.Get("Host"); override != "" {
+				host = override
+			}
 			proxyRes, err = roundTripRawHTTP1(sc.tlsConn, f.Request.Method, reqURI, host, f.Request.Header, f.Request.RawHeader, f.Request.Body)
 			usedRaw = true
 			f.ConnContext.closeAfterResponse = true
@@ -646,6 +650,10 @@ func (a *attacker) attack(res http.ResponseWriter, req *http.Request) {
 			for _, v := range value {
 				proxyReq.Header.Add(key, v)
 			}
+		}
+		// net/http ignores a Host entry in Header.
+		if override := f.Request.Header.Get("Host"); override != "" {
+			proxyReq.Host = override
 		}
 
 		if useSeparateClient {

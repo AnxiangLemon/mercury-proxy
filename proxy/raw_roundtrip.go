@@ -22,6 +22,8 @@ var hopByHopHeaders = map[string]bool{
 	"Proxy-Connection":    true,
 }
 
+const maxInlineBody = 8 << 10
+
 func writeHeaderLine(buf *bytes.Buffer, key, value string) {
 	buf.WriteString(key)
 	buf.WriteString(": ")
@@ -30,9 +32,9 @@ func writeHeaderLine(buf *bytes.Buffer, key, value string) {
 }
 
 func hostWithoutDefaultPort(hostport string) string {
-	if h, p, err := net.SplitHostPort(hostport); err == nil {
+	if _, p, err := net.SplitHostPort(hostport); err == nil {
 		if p == "443" || p == "80" {
-			return h
+			return strings.TrimSuffix(hostport, ":"+p) // keeps IPv6 brackets
 		}
 		return hostport
 	}
@@ -61,7 +63,6 @@ func roundTripRawHTTP1(conn net.Conn, method, requestURI, host string, header ht
 	if requestURI == "" {
 		requestURI = "/"
 	}
-	host = hostWithoutDefaultPort(host)
 
 	var buf bytes.Buffer
 	fmt.Fprintf(&buf, "%s %s HTTP/1.1\r\n", method, requestURI)
@@ -101,6 +102,12 @@ func roundTripRawHTTP1(conn net.Conn, method, requestURI, host string, header ht
 	writeHeaderLine(&buf, "Connection", "close")
 	buf.WriteString("\r\n")
 
+	// A small body goes out with the head: a server that answers without reading it
+	// would otherwise reset the connection and may take the response with it.
+	if len(body) <= maxInlineBody {
+		buf.Write(body)
+		body = nil
+	}
 	if _, err := conn.Write(buf.Bytes()); err != nil {
 		return nil, err
 	}

@@ -292,6 +292,9 @@ func (h *webSocketHandler) handleWSS(res http.ResponseWriter, req *http.Request,
 	}
 
 	upstreamHeader := cloneHeaderWithoutWSHandshake(req.Header)
+	if override := f.Request.Header.Get("Host"); override != "" {
+		upstreamHeader.Set("Host", override)
+	}
 	serverWS, handshake, err := dialer.Dial(serverURL, upstreamHeader)
 	if handshake != nil {
 		f.Response = &Response{StatusCode: handshake.StatusCode, Header: handshake.Header.Clone()}

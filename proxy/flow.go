@@ -17,17 +17,22 @@ type Request struct {
 	Method string
 	URL    *url.URL
 	Proto  string
+	// Header never contains Host as received. An addon may set it to send that Host
+	// upstream while still connecting to URL; otherwise Host follows URL.
 	Header http.Header
 	Body   []byte
 
 	// RawHeader is the HTTP/1.1 header block as received (original name casing/order).
 	// Nil for HTTP/2 or when capture was unavailable; then Header (canonical) is used.
+	// Its Host field is informational only.
 	RawHeader []RawHeaderField
 
 	raw *http.Request
 }
 
 func newRequest(req *http.Request) *Request {
+	// net/http moves Host into req.Host, but HTTP/2 can leave a copy behind.
+	req.Header.Del("Host")
 	return &Request{
 		Method: req.Method,
 		URL:    req.URL,

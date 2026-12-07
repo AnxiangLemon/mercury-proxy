@@ -18,15 +18,12 @@ import (
 // GetProxyConn connect proxy
 // ref: http/transport.go dialConn func
 func GetProxyConn(ctx context.Context, proxyUrl *url.URL, address string, sslInsecure bool) (net.Conn, error) {
-	var conn net.Conn
-	if proxyUrl.Scheme == "socks5" {
-		//检测socks5认证信息
-		proxyAuth := &proxy.Auth{}
+	if proxyUrl.Scheme == "socks5" || proxyUrl.Scheme == "socks5h" {
+		// 没有用户信息时传 nil，只协商无认证方式
+		var proxyAuth *proxy.Auth
 		if proxyUrl.User != nil {
-			user := proxyUrl.User.Username()
 			pass, _ := proxyUrl.User.Password()
-			proxyAuth.User = user
-			proxyAuth.Password = pass
+			proxyAuth = &proxy.Auth{User: proxyUrl.User.Username(), Password: pass}
 		}
 		dialer, err := proxy.SOCKS5("tcp", proxyUrl.Host, proxyAuth, proxy.Direct)
 		if err != nil {
@@ -35,12 +32,7 @@ func GetProxyConn(ctx context.Context, proxyUrl *url.URL, address string, sslIns
 		dc := dialer.(interface {
 			DialContext(ctx context.Context, network, addr string) (net.Conn, error)
 		})
-		conn, err = dc.DialContext(ctx, "tcp", address)
-		if err != nil {
-			conn.Close()
-			return nil, err
-		}
-		return conn, err
+		return dc.DialContext(ctx, "tcp", address)
 	} else {
 		conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", proxyUrl.Host)
 		if err != nil {
@@ -69,7 +61,9 @@ func GetProxyConn(ctx context.Context, proxyUrl *url.URL, address string, sslIns
 			Header: http.Header{},
 		}
 		if proxyUrl.User != nil {
-			connectReq.Header.Set("Proxy-Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(proxyUrl.User.String())))
+			// Basic 认证用原文，User.String() 会做 URL 编码
+			pass, _ := proxyUrl.User.Password()
+			connectReq.Header.Set("Proxy-Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(proxyUrl.User.Username()+":"+pass)))
 		}
 		connectCtx, cancel := context.WithTimeout(ctx, 1*time.Minute)
 		defer cancel()
